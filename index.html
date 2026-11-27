@@ -533,7 +533,8 @@ function accOn(type,ton,seq){
       a.b++; a.suiv+=B; }
     else { const pat=[0,7,12,7]; accNote(ton-12+pat[a.b%4],t,0.62,v*1.25,0.008); a.b++; a.suiv+=0.75; } } },120);
 }
-function accOff(){ if(!acc) return; const a=acc; acc=null; if(a.timer) clearInterval(a.timer); if(a.type==='bourdon'){ bourdonOff(); return; } if(!ac) return; const t=ac.currentTime; if(a.s) a.s.b=t+0.45; a.nodes.forEach(n=>{ try{ n.g.gain.cancelScheduledValues(t); n.g.gain.setValueAtTime(Math.max(0.0001,n.g.gain.value),t); n.g.gain.exponentialRampToValueAtTime(0.0001,t+0.4); n.o.stop(t+0.45);}catch(e){} }); }
+function accOff(){ if(!acc) return; const a=acc; acc=null; if(a.timer) clearInterval(a.timer); if(a.type==='bourdon'){ bourdonOff(); return; } if(!ac) return; const t=ac.currentTime;
+  live=live.filter(h=>{ if(!h.acc) return true; try{ h.g.gain.cancelScheduledValues(t); h.g.gain.setValueAtTime(Math.max(0.0001,h.g.gain.value),t); h.g.gain.exponentialRampToValueAtTime(0.0001,t+0.15); h.o.stop(t+0.18); }catch(e){} return false; }); sons=sons.filter(s=>!s.acc||s===a.s); if(a.s) a.s.b=t+0.45; a.nodes.forEach(n=>{ try{ n.g.gain.cancelScheduledValues(t); n.g.gain.setValueAtTime(Math.max(0.0001,n.g.gain.value),t); n.g.gain.exponentialRampToValueAtTime(0.0001,t+0.4); n.o.stop(t+0.45);}catch(e){} }); }
 function toutCouper(garderAcc){ if(!garderAcc){ accOff(); bourdonOff(); } if(!ac) return; const t=ac.currentTime; live=live.filter(h=>{ if(garderAcc&&h.acc) return true; try{ h.g.gain.cancelScheduledValues(t); h.g.gain.setValueAtTime(Math.max(0.0001,h.g.gain.value),t); h.g.gain.exponentialRampToValueAtTime(0.0001,t+0.08); h.o.stop(t+0.1);}catch(e){} return false; }); sons=sons.filter(s=>garderAcc&&s.acc); sons.push({a:0,b:t+0.15}); }
 /* Le téléphone joue-t-il quelque chose qui gênerait l'écoute ? L'accompagnement compte seulement s'il est audible. */
 function carnetJoue(){ if(!ac) return false; const now=ac.currentTime, accAudible=accBus&&accBus.gain.value>0.05; sons=sons.filter(s=>s.b+0.5>now); return sons.some(s=>(!s.acc||accAudible)&&now>=s.a-0.03&&now<=s.b+0.15); }
@@ -794,10 +795,10 @@ function introExo(){
   $('#in-recit').textContent=recit;
   const ds=degs(E), lo=Math.min.apply(null,ds), hi=Math.max.apply(null,ds);
   $('#in-motif').innerHTML=(p>=3?[]:ds).map((d,i)=>'<i class="'+(i===0?'dep':'')+'" style="height:'+(18+62*(hi>lo?(d-lo)/(hi-lo):0.3))+'%"></i>').join('');
-  const ty=T.ecouteurs?accType(T.k):null;
+  const ty=T.ecouteurs?accType(T.k):null; T.tonsExo=tonsPour(E);
   $('#in-aide').textContent='« À mon rythme » : je passe à la note suivante quand tu as tenu la tienne. « En rythme » : les notes défilent sur un tempo.'+(ty?' Avec toi : '+ACC_NOMS[ty]+'.':'')+(T.ecouteurs?'':' Sans casque, je me tais pendant que tu chantes.');
   $('#in-ecoute').classList.toggle('hide',p===4);
-  if(T.ecouteurs&&ty){ accOn(ty,S.ton,ds); accNiveau(0.6); } else if(!T.ecouteurs&&ty){ accOn(ty,S.ton,ds); accNiveau(0.5); }
+  if(T.ecouteurs&&ty){ accOn(ty,T.tonsExo[0],ds); accNiveau(0.6); } else if(!T.ecouteurs&&ty){ accOn(ty,T.tonsExo[0],ds); accNiveau(0.5); }
   aller('s-intro');
 }
 function jouerModele(E,ton,t0,beat){
@@ -805,7 +806,7 @@ function jouerModele(E,ton,t0,beat){
   E.seq.forEach((s,i)=>{ const d=typeof s==='object'?s.d:s, gl=typeof s==='object'&&s.g; marques.push([x,i]); if(gl&&prev!==null){ glisse(ton+prev,ton+d,x,beat*1.3); x+=beat*1.4; } else { note(ton+d,x,beat*0.85); x+=beat; } prev=d; });
   return {fin:x,marques:marques};
 }
-$('#in-ecoute').addEventListener('click',()=>{ audio(); toutCouper(true); taire(); jouerModele(T.items[T.k].E,S.ton,ac.currentTime+0.1); });
+$('#in-ecoute').addEventListener('click',()=>{ audio(); toutCouper(true); taire(); jouerModele(T.items[T.k].E,(T.tonsExo||[S.ton])[0],ac.currentTime+0.1); });
 $('#in-go').addEventListener('click',()=>demarrerExo(false));
 $('#in-rythme').addEventListener('click',()=>demarrerExo(true));
 
@@ -821,7 +822,7 @@ function tonsPour(E){
 function demarrerExo(rythme){
   audio(); toutCouper(true); taire();
   const it=T.items[T.k], E=it.E, N=niv(it.id), p=palierDe(it), P=p?PALIERS[p-1]:{voir:true,silence:0,modele:true};
-  J={it:it,id:it.id,E:E,P:P,palier:p,tons:tonsPour(E),tour:0,essai:1,tol:Math.min(TOLS[N.tol],E.tolMax||99)/100,phase:'',steps:null,i:0,essais:[],juste:0,trace:[],tPrev:performance.now(),auto:!T.sansMicro,jetons:0,rythme:!!rythme,beat:0.85,gains:0};
+  J={it:it,id:it.id,E:E,P:P,palier:p,tons:T.tonsExo||tonsPour(E),tour:0,essai:1,tol:Math.min(TOLS[N.tol],E.tolMax||99)/100,phase:'',steps:null,i:0,essais:[],juste:0,trace:[],tPrev:performance.now(),auto:!T.sansMicro,jetons:0,rythme:!!rythme,beat:0.85,gains:0};
   $('#j-titre').textContent=E.t; aller('s-jeu');
   $('#j-alerte').classList.toggle('hide',!T.sansMicro); if(T.sansMicro) $('#j-alerte').textContent='Le micro n\'est pas autorisé : je ne peux pas t\'écouter. Chante quand même, j\'avancerai tout seul.';
   mic.cb=jeuTick; if(!raf) jeuBoucle(); tourEcoute();

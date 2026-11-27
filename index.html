@@ -325,7 +325,7 @@ const EXOS={
   neutre2:{t:'Trois quarts de ton',seq:[0,1.5,0,1.5,0],syl:'mo',tolMax:30,q:{t:'Cet intervalle est…',c:['Plus petit qu\'un ton','Plus grand qu\'un ton'],b:0,e:'Plus petit : trois quarts de ton, entre deux touches du piano. Vise un peu en dessous du ton.'},recit:'Une note qui n\'existe pas sur le piano : entre le demi-ton et le ton. C\'est la couleur des musiques arabes. Écoute-la plusieurs fois avant de chanter, elle surprend.'}
 };
 const PLANS={joseph:['quinte','ton','tmaj','descente','tmin','glisser','neutre2'],decouverte:['poser','quinte','marches','arpege','ton','tmaj','glisser']};
-const TOLS=[50,35,25];
+const TOLS=[50,40,35];
 const MARCEL='<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="#e0ac55"/><path d="M14 100c3-17 18-26 36-26s33 9 36 26z" fill="#1d2a44"/><path d="M40 71l10 9 10-9 5 5-15 11-15-11z" fill="#f4f1ea"/><path d="M37 75l13 6-13 6zM63 75l-13 6 13 6z" fill="#b8323a"/><circle cx="50" cy="81" r="2.6" fill="#8f2530"/><rect x="43" y="62" width="14" height="12" fill="#e2b48a"/><ellipse cx="29" cy="50" rx="3.5" ry="5.5" fill="#e8bd94"/><ellipse cx="71" cy="50" rx="3.5" ry="5.5" fill="#e8bd94"/><ellipse cx="50" cy="48" rx="21" ry="24" fill="#f0c8a0"/><path d="M28 45c0-17 10-25 22-25s23 7 22 25c-3-8-9-13-15-13-9 0-16 3-22 9-2 2-5 3-7 4z" fill="#2b2420"/><path d="M29 45c0 4 1 7 2 9l-3-1c-1-3-1-6 1-8zM71 45c0 4-1 7-2 9l3-1c1-3 1-6-1-8z" fill="#a39d96"/><path d="M37 41q5-3 9 0M54 41q5-3 9 0" stroke="#5a4c44" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="42" cy="47" r="2.3" fill="#2b2420"/><circle cx="58" cy="47" r="2.3" fill="#2b2420"/><path d="M50 49q-3 6 0 8" stroke="#c99a74" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M39 60q11-7 22 0q-5 3-11 1q-6 2-11-1z" fill="#3a302b"/><path d="M44 64q6 4 12 0" stroke="#9c4a3a" stroke-width="2" fill="none" stroke-linecap="round"/></svg>';
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 const degs=e=>e.seq.map(s=>typeof s==='object'?s.d:s);
@@ -748,7 +748,7 @@ $('#ret-ok').addEventListener('click',()=>{
   N.hist.push({d:today(),v:r.v,ok:r.ok,f:J.f,a:J.a,tol:r.tol,essais:r.essais}); if(N.hist.length>40) N.hist.shift();
   let adapt='';
   if((J.f==='dur'||!r.ok)&&N.tol>0){ N.tol--; adapt='plus de marge'; }
-  else if(J.f==='facile'&&r.ok&&r.premier===2&&N.tol<TOLS.length-1){ N.tol++; adapt='moins de marge'; }
+  else if(J.f==='facile'&&r.ok&&r.premier===2&&N.tol<TOLS.length-1&&N.hist.length>=2&&N.hist[N.hist.length-2].f==='facile'){ N.tol++; adapt='moins de marge'; }
   SE.exos[SE.k]=Object.assign({},r,{f:J.f,a:J.a,aide:J.aide,mot:mot,adapt:adapt}); sauver();
   J=null; SE.k++;
   if(SE.k<SE.plan.length) introExo(); else allerBilan();

@@ -605,18 +605,21 @@ function hauteurDirecte(){
   return trame(mic.c,1);
 }
 
-const mic={on:false,stream:null,an:null,buf:null,timer:null,bruit:null,c:null,hist:[],lisse:NaN,ecouteurs:false,cb:null,rms:0,fond:null};
+const mic={on:false,stream:null,an:null,buf:null,timer:null,bruit:null,c:null,hist:[],lisse:NaN,ecouteurs:false,cb:null,rms:0,fond:null,t0:0,pic:0,alerte:false,err:''};
 async function micOn(){
   if(mic.on) return true;
   audio();
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia) throw {code:'absent'};
   const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   mic.stream=s; const src=ac.createMediaStreamSource(s); mic.an=ac.createAnalyser(); let n=2048; while(n<ac.sampleRate*0.07) n*=2; mic.an.fftSize=n; src.connect(mic.an);
-  mic.buf=new Float32Array(n); mic.on=true; mic.bruit=null; mic.c=null; mic.timer=setInterval(micTick,30); return true;
+  mic.buf=new Float32Array(n); mic.on=true; mic.bruit=null; mic.c=null; mic.t0=ac.currentTime; mic.pic=0; mic.alerte=false; mic.timer=setInterval(micTick,30);
+  if(ac.state!=='running'){ try{ ac.resume(); }catch(e){} }
+  return true;
 }
 function micTick(){
   mic.an.getFloatTimeDomainData(mic.buf); const n=mic.buf.length, k0=n-Math.min(n,1024); let s=0; for(let i=k0;i<n;i++) s+=mic.buf[i]*mic.buf[i]; mic.rms=Math.sqrt(s/(n-k0));
-  mic.fond=mic.fond==null?mic.rms:Math.min(mic.fond*1.002+1e-6,mic.rms); mic.t=ac.currentTime;
+  mic.fond=mic.fond==null?mic.rms:Math.min(mic.fond*1.002+1e-6,mic.rms); mic.t=ac.currentTime; if(mic.rms>mic.pic) mic.pic=mic.rms;
+  if(!mic.alerte&&ac.currentTime-mic.t0>7&&mic.pic<0.0008){ mic.alerte=true; const al=$('#j-alerte'); if(al){ al.textContent=MSG_SILENCE; al.classList.remove('hide'); } const di=$('#dock-info')||null; if(di) di.textContent=MSG_SILENCE; }
   const joue=carnetJoue()&&!mic.ecouteurs; let m=NaN;
   if(!joue) m=hauteurDirecte();
   mic.hist.push(m); if(mic.hist.length>3) mic.hist.shift();
@@ -625,7 +628,22 @@ function micTick(){
   if(ms===ms){ if(mic.lisse!==mic.lisse||Math.abs(ms-mic.lisse)>0.8) mic.lisse=ms; else mic.lisse+=0.25*(ms-mic.lisse); } else mic.lisse=NaN;
   if(mic.cb) mic.cb(ms,joue);
 }
-async function besoinMicro(errSel){ try{ await micOn(); if(errSel) $(errSel).classList.add('hide'); return true; }catch(e){ if(errSel){ $(errSel).textContent='Le micro n\'est pas accessible. Autorise-le dans les réglages du navigateur (le cadenas à côté de l\'adresse), puis réessaie.'; $(errSel).classList.remove('hide'); } return false; } }
+async function besoinMicro(errSel){ try{ await micOn(); if(errSel) $(errSel).classList.add('hide'); return true; }catch(e){ mic.err=diagMicro(e); if(errSel){ $(errSel).textContent=mic.err; $(errSel).classList.remove('hide'); } return false; } }
+// Pourquoi le micro ne s'ouvre pas : la vraie cause, et quoi faire, en clair.
+function diagMicro(e){
+  const n=String((e&&(e.name||e.code))||'inconnue'), ua=navigator.userAgent, ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const integre=/FBAN|FBAV|Instagram|Line\/|WhatsApp|Snapchat|; wv\)/i.test(ua), nav=ios?'Safari':'Chrome', code=' (code : '+n+')';
+  if(!window.isSecureContext) return 'La page n\'est pas ouverte en https : le navigateur bloque le micro. Ouvre https://joseph7457.github.io/crooner/'+code;
+  if(n==='absent'||(integre&&n!=='NotAllowedError')) return 'Ce navigateur ne donne pas accès au micro. C\'est presque toujours le cas quand le lien s\'ouvre à l\'intérieur d\'une autre application (Claude, WhatsApp, Messenger…). Ouvre-le dans '+nav+' : menu ⋯ ou ⋮, puis « Ouvrir dans le navigateur ».'+code;
+  if(n==='NotAllowedError'||n==='PermissionDeniedError'||n==='SecurityError') return (ios
+    ?'Le micro est refusé pour ce site. Dans Safari : touche « aA » à gauche de l\'adresse, puis « Réglages du site web », Micro : Autoriser. Vérifie aussi Réglages de l\'iPhone, Safari, Micro. Puis recharge la page.'
+    :'Le micro est refusé pour ce site. Dans Chrome : touche l\'icône à gauche de l\'adresse, puis « Autorisations », Micro : Autoriser. Vérifie aussi Paramètres du téléphone, Applications, Chrome, Autorisations, Micro. Puis recharge la page.')+code;
+  if(n==='NotFoundError'||n==='DevicesNotFoundError'||n==='OverconstrainedError') return 'Le téléphone ne trouve pas de micro. Débranche puis rebranche le casque, ou essaie sans casque.'+code;
+  if(n==='NotReadableError'||n==='TrackStartError'||n==='AbortError') return 'Le micro est déjà pris par autre chose : un appel, la dictée, une autre application ou un autre onglet. Ferme-la, puis réessaie.'+code;
+  return 'Le micro ne s\'ouvre pas. Recharge la page et réessaie ; si ça continue, envoie-moi ce message.'+code;
+}
+const MSG_SILENCE='Le micro est ouvert, mais je n\'entends rien. Chante un peu plus fort, téléphone près de la bouche. Avec un casque Bluetooth, essaie sans : certains coupent le micro. Avec un casque filaire sans micro, le téléphone doit écouter par son propre micro : vérifie qu\'il n\'est pas couvert.';
+
 
 /* ---------- Scènes ---------- */
 let sceneCourante=null;
@@ -824,7 +842,7 @@ function demarrerExo(rythme){
   const it=T.items[T.k], E=it.E, N=niv(it.id), p=palierDe(it), P=p?PALIERS[p-1]:{voir:true,silence:0,modele:true};
   J={it:it,id:it.id,E:E,P:P,palier:p,tons:T.tonsExo||tonsPour(E),tour:0,essai:1,tol:Math.min(TOLS[N.tol],E.tolMax||99)/100,phase:'',steps:null,i:0,essais:[],juste:0,trace:[],tPrev:performance.now(),auto:!T.sansMicro,jetons:0,rythme:!!rythme,beat:0.85,gains:0};
   $('#j-titre').textContent=E.t; aller('s-jeu');
-  $('#j-alerte').classList.toggle('hide',!T.sansMicro); if(T.sansMicro) $('#j-alerte').textContent='Le micro n\'est pas autorisé : je ne peux pas t\'écouter. Chante quand même, j\'avancerai tout seul.';
+  $('#j-alerte').classList.toggle('hide',!T.sansMicro); if(T.sansMicro) $('#j-alerte').textContent=(mic.err||'Le micro n\'est pas autorisé.')+' En attendant, chante quand même : j\'avancerai tout seul.';
   mic.cb=jeuTick; if(!raf) jeuBoucle(); tourEcoute();
 }
 function arreterJeu(){ if(!J) return; J.jetons++; J=null; mic.cb=null; toutCouper(true); }

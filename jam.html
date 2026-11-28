@@ -421,12 +421,12 @@ function trame(c,i){
   const a=d[t-1],bb=d[t],cc=d[t+1],den=a-2*bb+cc; let off=den>1e-12?0.5*(a-cc)/den:0; if(off>1) off=1; if(off<-1) off=-1;
   return 69+12*Math.log2(c.sr/(t+off)/440);
 }
-const mic={on:false,stream:null,an:null,buf:null,timer:null,bruit:null,c:null,hist:[],fake:undefined,t:0};
+const mic={on:false,stream:null,an:null,buf:null,timer:null,bruit:null,c:null,hist:[],fake:undefined,t:0,t0:0,pic:0,alerte:false,err:''};
 function hauteurDirecte(){
   mic.an.getFloatTimeDomainData(mic.buf);
   const d=decimer([mic.buf],ac.sampleRate,10), x=d.x, sr=d.sr, W=Math.round(sr*0.046), tauMax=Math.ceil(sr/62), b=x.length-(W+tauMax+3);
   if(b<1) return NaN;
-  let s=0; for(let j=0;j<W;j++){ const v=x[b+j]; s+=v*v; } const rms=Math.sqrt(s/W);
+  let s=0; for(let j=0;j<W;j++){ const v=x[b+j]; s+=v*v; } const rms=Math.sqrt(s/W); if(rms>mic.pic) mic.pic=rms;
   mic.bruit=mic.bruit===null?rms:Math.min(mic.bruit*1.0005+1e-7,rms);
   if(rms<Math.min(0.03,Math.max(0.003,mic.bruit*4))) return NaN;
   if(!mic.c||mic.c.sr!==sr) mic.c={sr:sr,W:W,tauMin:Math.floor(sr/700),tauMax:tauMax,hop:b,rms:new Float32Array([1,1]),seuil:0,d:new Float32Array(tauMax+3),th:0.2,strict:true};
@@ -440,7 +440,9 @@ async function micOn(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia) throw {code:'absent'};
   const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   mic.stream=s; const src=ac.createMediaStreamSource(s); mic.an=ac.createAnalyser(); let n=2048; while(n<ac.sampleRate*0.07) n*=2; mic.an.fftSize=n; src.connect(mic.an);
-  mic.buf=new Float32Array(n); mic.on=true; mic.bruit=null; mic.c=null; mic.timer=setInterval(micTick,30); return true;
+  mic.buf=new Float32Array(n); mic.on=true; mic.bruit=null; mic.c=null; mic.t0=ac.currentTime; mic.pic=0; mic.alerte=false; mic.timer=setInterval(micTick,30);
+  if(ac.state!=='running'){ try{ ac.resume(); }catch(e){} }
+  return true;
 }
 function micTick(){
   if(!ac) return;
@@ -451,9 +453,24 @@ function micTick(){
   const v=mic.hist.filter(x=>x===x); let ms=m;
   if(m===m&&v.length>=2){ v.sort((a,b)=>a-b); ms=v[Math.floor(v.length/2)]; }
   surVoix(ms);
+  if(mic.fake===undefined&&!mic.alerte&&TR.on&&ac.currentTime-mic.t0>7&&mic.pic<0.0008){ mic.alerte=true; if(scene==='s-jam') inviter(MSG_SILENCE,false); else if(scene==='s-ch') marcelCh(MSG_SILENCE); }
 }
-async function besoinMicro(){ try{ await micOn(); return true; }catch(e){ return false; } }
-const MSG_MICRO='Le micro n\'est pas accessible. Autorise-le dans les réglages du navigateur (le cadenas à côté de l\'adresse), puis réessaie.';
+async function besoinMicro(){ try{ await micOn(); return true; }catch(e){ mic.err=diagMicro(e); return false; } }
+// Pourquoi le micro ne s'ouvre pas : la vraie cause, et quoi faire, en clair.
+function diagMicro(e){
+  const n=String((e&&(e.name||e.code))||'inconnue'), ua=navigator.userAgent, ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const integre=/FBAN|FBAV|Instagram|Line\/|WhatsApp|Snapchat|; wv\)/i.test(ua), nav=ios?'Safari':'Chrome', code=' (code : '+n+')';
+  if(!window.isSecureContext) return 'La page n\'est pas ouverte en https : le navigateur bloque le micro. Ouvre https://joseph7457.github.io/crooner/'+code;
+  if(n==='absent'||(integre&&n!=='NotAllowedError')) return 'Ce navigateur ne donne pas accès au micro. C\'est presque toujours le cas quand le lien s\'ouvre à l\'intérieur d\'une autre application (Claude, WhatsApp, Messenger…). Ouvre-le dans '+nav+' : menu ⋯ ou ⋮, puis « Ouvrir dans le navigateur ».'+code;
+  if(n==='NotAllowedError'||n==='PermissionDeniedError'||n==='SecurityError') return (ios
+    ?'Le micro est refusé pour ce site. Dans Safari : touche « aA » à gauche de l\'adresse, puis « Réglages du site web », Micro : Autoriser. Vérifie aussi Réglages de l\'iPhone, Safari, Micro. Puis recharge la page.'
+    :'Le micro est refusé pour ce site. Dans Chrome : touche l\'icône à gauche de l\'adresse, puis « Autorisations », Micro : Autoriser. Vérifie aussi Paramètres du téléphone, Applications, Chrome, Autorisations, Micro. Puis recharge la page.')+code;
+  if(n==='NotFoundError'||n==='DevicesNotFoundError'||n==='OverconstrainedError') return 'Le téléphone ne trouve pas de micro. Débranche puis rebranche le casque, ou essaie sans casque.'+code;
+  if(n==='NotReadableError'||n==='TrackStartError'||n==='AbortError') return 'Le micro est déjà pris par autre chose : un appel, la dictée, une autre application ou un autre onglet. Ferme-la, puis réessaie.'+code;
+  return 'Le micro ne s\'ouvre pas. Recharge la page et réessaie ; si ça continue, envoie-moi ce message.'+code;
+}
+const MSG_SILENCE='Le micro est ouvert, mais je n\'entends rien. Chante un peu plus fort, téléphone près de la bouche. Avec un casque Bluetooth, essaie sans : certains coupent le micro. Avec un casque filaire sans micro, le téléphone doit écouter par son propre micro : vérifie qu\'il n\'est pas couvert.';
+
 
 /* ---------- La voix : ce qu'elle tient, et la couleur que ça donne ---------- */
 const VO={hist:[],H:null};
@@ -718,7 +735,7 @@ function peindreJamCtl(){
 $('#j-go').addEventListener('click',async()=>{
   audio();
   if(joueJam()){ JAM.tStop=audT(); JAM.on=false; trStop(); eveil(false); peindreJamCtl(); inviter('En pause. Reprends quand tu veux.',false); return; }
-  const ok=await besoinMicro(); if(!ok){ inviter(MSG_MICRO,false); return; }
+  const ok=await besoinMicro(); if(!ok){ inviter(mic.err,false); return; }
   JAM.intro=JAM.lance?0:4; JAM.nextBar=JAM.intro+3; JAM.inv=null; JAM.retrait=null; JAM.shown='';
   JAM.lance=true; JAM.on=true; trStart(progJam); eveil(true); peindreJamCtl();
   if(JAM.intro===0) calmeInvite();
@@ -860,7 +877,7 @@ $('#c-fin').addEventListener('click',()=>{ arreterSession(); ouvrirBilan(); });
 // demander une phrase : si la musique tourne, elle entre sur la mesure suivante ; sinon on lance la musique
 async function demander(o){
   audio();
-  if(o.couche>1){ const ok=await besoinMicro(); if(!ok){ marcelCh(MSG_MICRO); return; } }
+  if(o.couche>1){ const ok=await besoinMicro(); if(!ok){ marcelCh(esc(mic.err)); return; } }
   CH.attente=construireRun(o); masquerSuite();
   if(!CH.sess){ CH.sess=true; CH.prec=null; CH.repet=0; trStart(progCh); eveil(true); }
   majBoutons();
